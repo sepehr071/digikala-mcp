@@ -239,7 +239,7 @@ All 23 tools are annotated `readOnlyHint: true` and return compact structured JS
 - **Photos**: cards carry `image`, `dk_product` an `images` list (max 4), both absolute https URLs taken from the API as-is. They end in `?x-oss-process=image/resize,m_lfit,h_300,w_300/quality,q_80`, so they are 300 px JPEGs; drop that suffix for the original size.
 - **Prices move several times an hour** on popular listings with many sellers; re-check right before buying.
 - **Answers are cached for 2 minutes**, so an agent repeating a call doesn't hit Digikala again; prices can lag the site by that much. A timeout, 5xx or 429 is retried up to twice with backoff.
-- **Groceries** come from the supermarket store: `dk_product` shows its price, which can differ from the main-store price in search results.
+- **Grocery prices** are specific to the Fresh shop. `dk_product` with `shop_id` shows that shop's price and stock. Delivery depends on location.
 - **Shipping cost** is only calculated at checkout (login). `dk_product` shows how each offer ships, and `dk_plus_plans` the free-shipping plans.
 
 ## FAQ
@@ -293,8 +293,12 @@ no price. Searches use `in_stock_only: true` by default.
 <details>
 <summary><b>Does it cover the Digikala Fresh supermarket?</b></summary>
 
-Yes. `dk_fresh_search` searches and browses Digikala Fresh, `dk_deals` takes `store='supermarket'`, and `dk_product`
-falls back to the Fresh product API for supermarket ids.
+Yes. `dk_fresh_search` searches and browses Digikala Fresh, and `dk_deals` takes `store='supermarket'`.
+To look up a shop offer, open the product from a shop on Digikala Fresh. Use the two numbers in the official
+`/supermarket/shop/product/SHOP_ID/PRODUCT_ID` URL, in that order. For example,
+`dk_product(shop_id=145112855179, product_id=83209508)` shows that shop's price, stock and product link.
+`dk_fresh_search` returns legacy catalog IDs. The legacy detail route can redirect to the Fresh homepage,
+and the search IDs cannot be substituted for the shop product ID.
 </details>
 
 <details>

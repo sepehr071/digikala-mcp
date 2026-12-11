@@ -29,8 +29,11 @@ async def test_dk_product(client):
 
 
 async def test_dk_product_fresh(client):
-    data = await call(client, "dk_product", {"product_id": 4369031, "include_specs": False})
-    assert data["id"] == 4369031 and data["offers"] and data["store"] == "supermarket"
+    shop_id, product_id = 145112855179, 83209508
+    data = await call(client, "dk_product", {"product_id": product_id, "shop_id": shop_id})
+    assert data["id"] == product_id and data["shop_id"] == shop_id and data["store"] == "supermarket"
+    assert data["offers"][0]["price"] == data["price"] > 0 and isinstance(data["in_stock"], bool)
+    assert data["url"] == f"https://www.digikala.com/supermarket/shop/product/{shop_id}/{product_id}"
 
 
 async def test_dk_price_history(client):

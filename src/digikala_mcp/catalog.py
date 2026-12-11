@@ -568,7 +568,11 @@ async def dk_fresh_search(
     in_stock_only: InStock = True,
     page: Page = 1,
 ) -> dict[str, Any]:
-    """Search or browse Digikala Fresh (supermarket). category_code beats query and also returns sub-categories."""
+    """Search or browse Digikala Fresh. category_code beats query and also returns sub-categories.
+
+    These product IDs belong to the Fresh search catalog. For dk_product with shop_id, use both IDs from the
+    official /supermarket/shop/product/SHOP_ID/PRODUCT_ID URL.
+    """
     params = listing_params(sort, min_price, max_price, None, in_stock_only, page)
     if category_code:
         data = (await fetch(f"/fresh/v1/categories/{category_code}/search/", params))["data"]
