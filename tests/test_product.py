@@ -70,6 +70,53 @@ async def test_dk_product_falls_back_to_fresh(client, api):
     assert p["lowest_price_30d"] is None
 
 
+async def test_dk_product_explains_legacy_fresh_redirect(client, api):
+    api["/product/v1/products/4369031/"] = fixture("fresh_redirect.json")
+    api["/fresh/v1/product/4369031/"] = {"status": 301, "data": {"redirect_url": "/supermarket/"}}
+    result = await client.call_tool("dk_product", {"product_id": 4369031})
+    assert result.is_error and "SHOP_ID/PRODUCT_ID" in result.content[0].text
+    assert [r.url.host for r in api.calls] == ["api.digikala.com", "api.digikala.com"]
+
+
+@pytest.mark.parametrize(
+    ("actual_shop", "actual_product"), [(145112855179, 83209508), (48911070399, 83209508), (145112855179, 4369031)]
+)
+async def test_dk_product_fresh_shop_identity(client, api, actual_shop, actual_product):
+    shop_id, product_id = 145112855179, 83209508
+    image = "https://dkstatics-public.digikala.com/jet-public/product.png"
+    path = f"/shop/{shop_id}/product/{product_id}/"
+    api[path] = {
+        "status": 200,
+        "data": {
+            "product": {
+                "id": actual_product,
+                "title": "Paper towel bundle",
+                "shop": {"id": str(actual_shop), "is_in_range": False},
+                "stock": {"has_stock": True},
+                "price": {
+                    "price": 500000,
+                    "discount": 50000,
+                    "discount_percentage": 10,
+                    "aggregated_price": 520000,
+                },
+                "media": image,
+                "media_list": [image],
+            }
+        },
+    }
+    result = await client.call_tool("dk_product", {"product_id": product_id, "shop_id": shop_id})
+    assert [str(r.url) for r in api.calls] == [f"https://api.digikalajet.ir{path}"]
+    if (actual_shop, actual_product) != (shop_id, product_id):
+        assert result.is_error and "different shop or product" in result.content[0].text
+        return
+    p = result.structured_content
+    assert (p["shop_id"], p["id"]) == (shop_id, product_id)
+    assert p["url"] == f"https://www.digikala.com/supermarket/shop/product/{shop_id}/{product_id}"
+    assert p["store"] == "supermarket" and p["in_stock"] and "shop_in_range" not in p
+    assert p["price"] == 45000 and p["image"] == image and p["offers_count"] == 1
+    assert p["offers"] == [{"shop_id": shop_id, "price": 45000, "price_before_discount": 50000, "discount_pct": 10}]
+
+
 async def test_dk_product_inactive(client, api):
     api["/product/v1/products/1/"] = {"status": 200, "data": {"product": {"is_inactive": True}}}
     result = await client.call_tool("dk_product", {"product_id": 1})

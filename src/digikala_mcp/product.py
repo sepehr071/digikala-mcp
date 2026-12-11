@@ -26,12 +26,19 @@ async def dk_product(
     product_id: ProductId,
     max_offers: Annotated[int, Field(ge=1, le=50)] = 15,
     include_specs: Annotated[bool, Field()] = True,
+    shop_id: Annotated[
+        int | None, Field(ge=1, description="Fresh shop ID from /supermarket/shop/product/SHOP_ID/PRODUCT_ID.")
+    ] = None,
 ) -> dict[str, Any]:
     """Get one product's price, stock, rating, specs and every seller's offer (cheapest first).
 
     An offer is one color/size from one seller; stock_left only when low; ships_by 'jet' = same-day
     Tehran/Karaj. lowest_price_30d can be a one-day dip (dk_price_history's lowest_2_days is steadier).
+    For a Fresh shop, pass both IDs from the official /supermarket/shop/product/SHOP_ID/PRODUCT_ID URL.
+    Fresh search IDs use a separate catalog. Fresh shop detail gives one shop offer and no specs.
     """
+    if shop_id is not None:
+        return await _fresh_shop_product(shop_id, product_id)
     store = "digikala"
     try:
         p = (await fetch(f"/product/v1/products/{product_id}/"))["data"]["product"]
@@ -39,7 +46,17 @@ async def dk_product(
         if e.status != 301:
             raise
         # Fresh (supermarket) products live on their own service; the main one answers status 301.
-        p = (await fetch(f"/fresh/v1/product/{product_id}/"))["data"]["product"]
+        try:
+            p = (await fetch(f"/fresh/v1/product/{product_id}/"))["data"]["product"]
+        except ApiError as fresh_error:
+            if fresh_error.status != 301:
+                raise
+            raise ApiError(
+                "Digikala redirected this legacy Fresh detail request. Open the product in Digikala Fresh and pass "
+                "shop_id and product_id from /supermarket/shop/product/SHOP_ID/PRODUCT_ID. "
+                "dk_fresh_search uses separate IDs.",
+                301,
+            ) from fresh_error
         store = "supermarket"
     if p.get("is_inactive"):
         raise ApiError(
@@ -73,6 +90,41 @@ async def dk_product(
             for g in p.get("specifications") or []
         }
     return result
+
+
+async def _fresh_shop_product(shop_id: int, product_id: int) -> dict[str, Any]:
+    body = await fetch(f"/shop/{shop_id}/product/{product_id}/", fresh_shop=True)
+    product = body["data"]["product"]
+    shop = product.get("shop") or {}
+    # Fresh can return an offer from a different shop for the same product ID.
+    if product.get("id") != product_id or str(shop.get("id")) != str(shop_id):
+        raise ApiError(
+            "Fresh returned a different shop or product. Check both IDs in the official "
+            "/supermarket/shop/product/SHOP_ID/PRODUCT_ID URL."
+        )
+    pricing = product.get("price") or {}
+    regular_price = pricing.get("price")
+    discount = pricing.get("discount") or 0
+    price = (toman(regular_price - discount) or 0) if regular_price is not None else None
+    offer = {"price": price, "shop_id": shop_id} if price is not None else {}
+    if offer and discount:
+        offer.update(price_before_discount=toman(regular_price), discount_pct=pricing.get("discount_percentage"))
+    images = [u for u in product.get("media_list") or [] if isinstance(u, str) and u.startswith("https://")][:4]
+    result = {
+        "id": product_id,
+        "shop_id": shop_id,
+        "title": product.get("title"),
+        "store": "supermarket",
+        "category": product.get("category"),
+        "price": price,
+        "in_stock": bool((product.get("stock") or {}).get("has_stock")),
+        "offers_count": int(bool(offer)),
+        "offers": [offer] if offer else [],
+        "image": image_url({"url": product.get("media")}) or next(iter(images), None),
+        "images": images,
+        "url": f"{SITE}/supermarket/shop/product/{shop_id}/{product_id}",
+    }
+    return {k: v for k, v in result.items() if v is not None}
 
 
 @tool("Price history")

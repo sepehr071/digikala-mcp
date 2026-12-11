@@ -18,6 +18,7 @@ from httpx_curl_cffi import AsyncCurlTransport
 from mcp.server.mcpserver.exceptions import ToolError
 
 API = "https://api.digikala.com"
+FRESH_API = "https://api.digikalajet.ir"
 SITE = "https://www.digikala.com"
 
 HEADERS = {
@@ -89,9 +90,11 @@ def set_transport(transport: httpx.AsyncBaseTransport | None) -> None:
 
 
 async def _same_host(r: httpx.Response) -> None:
-    """Refuse a redirect off api.digikala.com (the CDN cookie challenge redirects to the same URL)."""
-    if r.has_redirect_location and r.url.join(r.headers["location"]).host != httpx.URL(API).host:
-        raise ApiError(f"{httpx.URL(API).host} redirected to another host; refused.")
+    """Keep redirects on the request origin."""
+    if r.has_redirect_location:
+        target = r.url.join(r.headers["location"])
+        if (target.scheme, target.netloc) != (r.url.scheme, r.url.netloc):
+            raise ApiError(f"{r.url.host} redirected to another host or scheme; refused.")
 
 
 def _proxies() -> list[str]:
@@ -161,21 +164,24 @@ def _get_client() -> tuple[httpx.AsyncClient, asyncio.Semaphore]:
     return _client, _limit
 
 
-async def fetch(path: str, params: dict[str, Any] | None = None, cache: bool = True) -> Any:
-    """GET an api.digikala.com path (e.g. '/v1/search/') and return the parsed JSON body.
+async def fetch(
+    path: str, params: dict[str, Any] | None = None, cache: bool = True, *, fresh_shop: bool = False
+) -> Any:
+    """GET a path on Digikala or its Fresh shop API and return the parsed JSON body.
 
     The body `status` is authoritative: HTTP 200 with `{"status": 404}` raises ApiError too.
     Successful bodies are reused for CACHE_SECONDS (unless cache=False); callers must not mutate them.
     A timeout, network error, 5xx or 429 is retried up to MAX_RETRIES times with jittered exponential backoff,
     or after Retry-After when sent (every call is an idempotent GET). Other 4xx (403 too) are never retried.
     """
-    key = (path, tuple(sorted((params or {}).items())))
+    origin = FRESH_API if fresh_shop else API
+    key = (origin + path, tuple(sorted((params or {}).items())))
     hit = _cache.get(key) if cache else None
     if hit and time.monotonic() - hit[0] < CACHE_SECONDS:
         return hit[1]
     for attempt in range(MAX_RETRIES + 1):
         try:
-            body = await _get(path, params)
+            body = await _get(path, params, origin=origin)
             break
         except ApiError as e:
             if attempt == MAX_RETRIES or (e.status is not None and e.status < 500 and e.status != 429):
@@ -191,8 +197,8 @@ async def fetch(path: str, params: dict[str, Any] | None = None, cache: bool = T
     return body
 
 
-async def _send(client: httpx.AsyncClient, limit: asyncio.Semaphore, path: str, params: dict[str, Any] | None):
-    host = httpx.URL(API).host
+async def _send(client: httpx.AsyncClient, limit: asyncio.Semaphore, url: str, params: dict[str, Any] | None):
+    host = httpx.URL(url).host
     try:
         async with limit:
             global _in_flight, _last_active
@@ -201,7 +207,7 @@ async def _send(client: httpx.AsyncClient, limit: asyncio.Semaphore, path: str, 
                 await asyncio.sleep(random.uniform(*JITTER))
             _in_flight += 1
             try:
-                return await client.get(API + path, params=params)
+                return await client.get(url, params=params)
             finally:
                 _in_flight -= 1
                 _last_active = time.monotonic()
@@ -260,15 +266,16 @@ async def _clear_challenge(client: httpx.AsyncClient) -> None:
         _cleared = (client, time.monotonic())
 
 
-async def _get(path: str, params: dict[str, Any] | None) -> Any:
+async def _get(path: str, params: dict[str, Any] | None, *, origin: str = API) -> Any:
     client, limit = _get_client()
-    host = httpx.URL(API).host
-    r = await _send(client, limit, path, params)
-    if _is_challenge(r):
+    host = httpx.URL(origin).host
+    url = origin + path
+    r = await _send(client, limit, url, params)
+    if origin == API and _is_challenge(r):
         _next_proxy(client)
         client, limit = _get_client()
         await _clear_challenge(client)
-        r = await _send(client, limit, path, params)  # one retry; a second block is final
+        r = await _send(client, limit, url, params)  # one retry; a second block is final
         if _is_challenge(r):
             _next_proxy(client)
     try:
