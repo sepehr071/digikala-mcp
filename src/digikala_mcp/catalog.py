@@ -178,13 +178,11 @@ async def dk_best_for_budget(
     if category_code:
         bodies = await asyncio.gather(
             *(
-                fetch(f"/v1/categories/{category_code}/search/", {**budget, "has_selling_stock": 1, "page": n})
+                category_products(category_code, {**budget, "has_selling_stock": 1, "page": n})
                 for n in range(1, pages + 1)
             )
         )
-        found = [
-            c for b in bodies for c in map(card, b["data"].get("products") or []) if c["in_stock"] and c.get("price")
-        ]
+        found = [c for b in bodies for c in map(card, b.get("products") or []) if c["in_stock"] and c.get("price")]
     else:
         base = {"q": query, "has_selling_stock": 1}
         calls = [search({**base, **budget, "page": n}) for n in range(1, pages + 1)]
@@ -296,19 +294,19 @@ async def dk_filters(
     attribute_id). Pass the ids to dk_category_products or dk_search.
     """
     if category_code:
-        path = f"/v1/categories/{category_code}/" + (f"brands/{brand_code}/" if brand_code else "") + "search/"
-        data = (await fetch(path, {"page": 1}))["data"]
+        data = await category_products(category_code, {"page": 1}, brand_code)
     elif query:
         data = await search({"q": query, "page": 1})
     else:
         raise ApiError("Pass a category_code (e.g. 'mobile-phone') or a query (e.g. 'هدفون بی سیم').")
     f = data.get("filters") or {}
+    attributes = [{**v, "id": int(k[10:])} for k, v in f.items() if k.startswith("attribute_") and k[10:].isdigit()]
 
     def options(key: str) -> list[dict[str, Any]]:
         return (f.get(key) or {}).get("options") or []
 
     if attribute_id:
-        a = next((a for a in options("attributes") if a.get("id") == attribute_id), None)
+        a = next((a for a in attributes if a["id"] == attribute_id), None)
         if a is None:
             raise ApiError(f"No attribute {attribute_id} here. Call dk_filters without attribute_id for the list.")
         return {
@@ -319,19 +317,19 @@ async def dk_filters(
     price = (f.get("price") or {}).get("options") or {}
     result: dict[str, Any] = {
         "total": (data.get("pager") or {}).get("total_items"),
-        "price_range": {"min": toman(price.get("min")), "max": toman(price.get("max"))},
+        "price_range": {k: price[k] // 10 if price.get(k) is not None else None for k in ("min", "max")},
         # title -> id maps: a phone category has ~400 values, and repeated keys would double the size.
         # Long lists are alphabetical (1 TB, 1 GB, 1 MB, ...), so a cut list would hide common values: give the count.
         "attributes": [
             {"id": a.get("id"), "title": a.get("title"), "values": {o.get("title_fa"): o.get("id") for o in opts}}
             if len(opts) <= FILTER_VALUES
             else {"id": a.get("id"), "title": a.get("title"), "value_count": len(opts)}
-            for a in options("attributes")
+            for a in attributes
             for opts in [a.get("options") or []]
         ],
         "colors": {c.get("title"): c.get("id") for c in options("color_palettes")},
         "seller_types": [s.get("id") for s in options("seller_types")],
-        # text search lists it under shipment_methods; the old has_jet_shipment_by_seller_or_digikala param still works
+        # Discovery lists it under shipment_methods; the old has_jet_shipment_by_seller_or_digikala param still works.
         "fast_delivery_available": "has_jet_shipment_by_seller_or_digikala" in f
         or any(o.get("key") == "has_jet_delivery" for o in options("shipment_methods")),
     }
@@ -408,12 +406,11 @@ async def dk_category_products(
 
     No text query. Filter ids: dk_filters(category_code=...).
     """
-    path = f"/v1/categories/{category_code}/" + (f"brands/{brand_code}/" if brand_code else "") + "search/"
     params = {
         **listing_params(sort, min_price, max_price, brand_ids, in_stock_only, page),
         **filter_params(attributes, colors, seller_type, fast_delivery, ready_to_ship),
     }
-    return listing((await fetch(path, params))["data"])
+    return listing(await category_products(category_code, params, brand_code))
 
 
 @tool("Browse a brand")
@@ -456,9 +453,8 @@ async def dk_seller(
 
     Percentages are the share of good orders (100 = never late).
     """
-    data = (await fetch(f"/v1/sellers/{seller_code}/", listing_params(sort, None, None, None, in_stock_only, page)))[
-        "data"
-    ]
+    params = listing_params(sort, None, None, None, in_stock_only, page)
+    data = (await fetch(f"/discovery/api/v1/sellers/{seller_code}/products", params))["data"]
     s = data.get("seller") or {}
     rating, stats, props = s.get("rating") or {}, s.get("statistics") or {}, s.get("properties") or {}
     return {
@@ -570,8 +566,17 @@ async def dk_fresh_search(
     return {**result, "subcategories": [{"code": c.get("code"), "title": c.get("title_fa")} for c in subs]}
 
 
+async def category_products(
+    category_code: str, params: dict[str, Any], brand_code: str | None = None
+) -> dict[str, Any]:
+    path = f"/discovery/api/v1/categories/{category_code}"
+    if brand_code:
+        path += f"/brands/{brand_code}"
+    return (await fetch(f"{path}/products", params))["data"]
+
+
 async def search(params: dict[str, Any]) -> dict[str, Any]:
-    """Text search as the old /v1/search/ `data`: products, pager, filters (attribute facets as `attributes`).
+    """Text search flattened into products, pager, and filters.
 
     /v1/search/ answers {"status": 404} since 2026-11-11. The site's v2 search takes the same query params but nests
     the listing in a 'vertical_product_listing' widget whose items are 'product' widgets (sponsored ones sit apart).
@@ -581,12 +586,10 @@ async def search(params: dict[str, Any]) -> dict[str, Any]:
         (w.get("data") or {} for w in body["data"].get("widgets") or [] if w.get("type") == "vertical_product_listing"),
         {},
     )
-    f = w.get("filters") or {}
-    attrs = [{**v, "id": int(k[10:])} for k, v in f.items() if k.startswith("attribute_") and k[10:].isdigit()]
     return {
         "pager": w.get("pager"),
         "products": [x.get("data") or {} for x in w.get("widgets") or [] if x.get("type") == "product"],
-        "filters": {**f, "attributes": {"options": attrs}},
+        "filters": w.get("filters"),
     }
 
 

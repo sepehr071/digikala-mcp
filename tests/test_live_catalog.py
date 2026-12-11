@@ -110,7 +110,13 @@ async def test_dk_category_products(client):
     xiaomi = await call(client, "dk_category_products", {"category_code": "mobile-phone", "brand_code": "xiaomi"})
     assert xiaomi["products"] and all(p["brand"] == "شیائومی" for p in xiaomi["products"])
     unknown = await client.call_tool("dk_category_products", {"category_code": "nonexistent-cat-zz"})
-    assert unknown.is_error and "unknown category or brand" in unknown.content[0].text
+    assert unknown.is_error and "status 404" in unknown.content[0].text
+
+
+async def test_dk_category_products_accepts_real_odd_codes(client):
+    # A real code with "_". Mostly out of stock, so list everything.
+    finger = await call(client, "dk_category_products", {"category_code": "finger_food", "in_stock_only": False})
+    assert finger["total"] > 0 and finger["products"]
 
 
 async def test_dk_brand_products(client):
@@ -119,9 +125,10 @@ async def test_dk_brand_products(client):
 
 
 async def test_dk_seller(client):
-    data = await call(client, "dk_seller", {"seller_code": SELLER})
+    data = await call(client, "dk_seller", {"seller_code": SELLER, "sort": "cheapest", "page": 2})
     assert data["seller"]["code"] == SELLER and 0 < data["seller"]["rating"] <= 5
-    assert data["products"]
+    assert data["seller"]["rating_count"] > 0 and 0 <= data["seller"]["on_time_shipping_pct"] <= 100
+    assert data["page"] == 2 and data["products"] and all(p["in_stock"] for p in data["products"])
 
 
 async def test_dk_deals(client):
@@ -150,6 +157,3 @@ async def test_dk_fresh_search(client):
     assert data["products"] and prices(data) == sorted(prices(data))
     dairy = await call(client, "dk_fresh_search", {"category_code": "dairy"})
     assert dairy["products"] and dairy["subcategories"]
-    # a real code with "_" (mostly out of stock, so list everything)
-    finger = await call(client, "dk_category_products", {"category_code": "finger_food", "in_stock_only": False})
-    assert finger["total"] > 0 and finger["products"]

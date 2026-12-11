@@ -43,7 +43,7 @@
      },
      {
       "id": 10,
-      "title": "قهوه‌‌ای",
+      "title": "قهوه\u200c\u200cای",
       "hex_code": "#8b4513"
      },
      {
@@ -58,21 +58,10 @@
      }
     ]
    },
-   "has_jet_shipment_by_seller_or_digikala": {
-    "type": "switch",
-    "title": "ارسال سریع",
-    "icon": "https://dkstatics-public.digikala.com/digikala-static/262c38c0e4990522af759e0016a287508bbc84f6_1684761217.png",
-    "options": [
-     {
-      "id": 0,
-      "title": "ارسال سریع"
-     }
-    ]
-   },
    "has_ship_by_seller": {
     "type": "switch",
     "title": "ارسال فروشنده",
-    "description": "با خرید از کالاهایی با امکان ارسال توسط فروشنده می‌توانید سفارش خود را زودتر تحویل بگیرید",
+    "description": "با خرید از کالاهایی با امکان ارسال توسط فروشنده می\u200cتوانید سفارش خود را زودتر تحویل بگیرید",
     "icon": "https://dkstatics-public.digikala.com/digikala-static/7fd084adca1efff834cdd871cb97a0307c0f8c51_1700488931.svg",
     "options": [
      {
@@ -85,7 +74,7 @@
     "type": "slider",
     "title": "محدوده قیمت",
     "options": {
-     "min": 16350000,
+     "min": 0,
      "max": 5799990000
     }
    },
@@ -101,7 +90,7 @@
    },
    "has_ready_to_shipment": {
     "type": "switch",
-    "title": "فقط کالاهای موجود در انبار دیجی‌کالا",
+    "title": "فقط کالاهای موجود در انبار دیجی\u200cکالا",
     "options": [
      {
       "id": 0,
@@ -119,84 +108,7 @@
      },
      {
       "id": "digikala",
-      "title": "دیجی‌کالا"
-     }
-    ]
-   },
-   "attributes": {
-    "type": "nested_list",
-    "title": "ویژگی‌ها",
-    "options": [
-     {
-      "type": "checkbox",
-      "title": "سیستم عامل",
-      "id": 2226,
-      "options": [
-       {
-        "id": 19289,
-        "title_fa": "بدون سیستم عامل",
-        "title_en": "without-operating-system"
-       },
-       {
-        "id": 19239,
-        "title_fa": "Android",
-        "title_en": "Android"
-       },
-       {
-        "id": 19241,
-        "title_fa": "Apple iOS",
-        "title_en": "Apple-iOS"
-       },
-       {
-        "id": 19245,
-        "title_fa": "BlackBerry OS",
-        "title_en": "BlackBerry-OS"
-       }
-      ]
-     },
-     {
-      "type": "checkbox",
-      "title": "حافظه داخلی",
-      "id": 2251,
-      "options": [
-       {
-        "id": 19515,
-        "title_fa": "1 ترابایت",
-        "title_en": "1-TB"
-       },
-       {
-        "id": 19516,
-        "title_fa": "1 گیگابایت",
-        "title_en": "1-GB"
-       },
-       {
-        "id": 19517,
-        "title_fa": "1 مگابایت",
-        "title_en": "One-megabyte"
-       },
-       {
-        "id": 19455,
-        "title_fa": "100 مگابایت",
-        "title_en": "100-MB"
-       }
-      ]
-     },
-     {
-      "type": "checkbox",
-      "title": "پشتیبانی از کارت حافظه",
-      "id": 2252,
-      "options": [
-       {
-        "id": 31362,
-        "title_fa": "فاقد پشتیبانی از کارت حافظه",
-        "title_en": "No-memory-card-support"
-       },
-       {
-        "id": 19520,
-        "title_fa": "microSD",
-        "title_en": "microSD"
-       }
-      ]
+      "title": "دیجی\u200cکالا"
      }
     ]
    },
@@ -208,6 +120,84 @@
      {
       "id": 0,
       "title": "خرید حضوری در تهران"
+     }
+    ]
+   },
+   "shipment_methods": {
+    "type": "multiple",
+    "options": [
+     {
+      "type": "checkbox",
+      "key": "has_jet_delivery",
+      "active": false
+     }
+    ]
+   },
+   "attribute_2226": {
+    "type": "checkbox",
+    "title": "سیستم عامل",
+    "options": [
+     {
+      "id": 19289,
+      "title_fa": "بدون سیستم عامل",
+      "title_en": "without-operating-system"
+     },
+     {
+      "id": 19239,
+      "title_fa": "Android",
+      "title_en": "Android"
+     },
+     {
+      "id": 19241,
+      "title_fa": "Apple iOS",
+      "title_en": "Apple-iOS"
+     },
+     {
+      "id": 19245,
+      "title_fa": "BlackBerry OS",
+      "title_en": "BlackBerry-OS"
+     }
+    ]
+   },
+   "attribute_2251": {
+    "type": "checkbox",
+    "title": "حافظه داخلی",
+    "options": [
+     {
+      "id": 19515,
+      "title_fa": "1 ترابایت",
+      "title_en": "1-TB"
+     },
+     {
+      "id": 19516,
+      "title_fa": "1 گیگابایت",
+      "title_en": "1-GB"
+     },
+     {
+      "id": 19517,
+      "title_fa": "1 مگابایت",
+      "title_en": "One-megabyte"
+     },
+     {
+      "id": 19455,
+      "title_fa": "100 مگابایت",
+      "title_en": "100-MB"
+     }
+    ]
+   },
+   "attribute_2252": {
+    "type": "checkbox",
+    "title": "پشتیبانی از کارت حافظه",
+    "options": [
+     {
+      "id": 31362,
+      "title_fa": "فاقد پشتیبانی از کارت حافظه",
+      "title_en": "No-memory-card-support"
+     },
+     {
+      "id": 19520,
+      "title_fa": "microSD",
+      "title_en": "microSD"
      }
     ]
    }

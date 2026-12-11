@@ -6,6 +6,8 @@ from digikala_mcp import catalog
 
 pytestmark = pytest.mark.anyio
 
+PHONES = "/discovery/api/v1/categories/mobile-phone/products"
+
 
 async def test_dk_search(client, api):
     api[SEARCH] = v2(fixture("search.json"))
@@ -159,7 +161,7 @@ async def test_dk_categories(client, api):
 
 
 async def test_dk_category_products_unsellable_cards(client, api):
-    api["/v1/categories/mobile-phone/search/"] = fixture("category_products.json")
+    api[PHONES] = fixture("category_products.json")
     data = (
         await client.call_tool("dk_category_products", {"category_code": "mobile-phone", "in_stock_only": False})
     ).structured_content
@@ -177,7 +179,7 @@ async def test_dk_category_products_unsellable_cards(client, api):
 
 
 async def test_dk_category_products_feature_filters(client, api):
-    api["/v1/categories/mobile-phone/search/"] = fixture("category_products.json")
+    api[PHONES] = fixture("category_products.json")
     args = {
         "category_code": "mobile-phone",
         "attributes": {"2226": [19239], "2251": [19515, 19516]},  # Android; two storage sizes
@@ -194,21 +196,30 @@ async def test_dk_category_products_feature_filters(client, api):
     assert sent["has_jet_shipment_by_seller_or_digikala"] == "1" and sent["has_ready_to_shipment"] == "1"
 
 
-async def test_dk_filters_for_a_category(client, api):
-    api["/v1/categories/mobile-phone/search/"] = fixture("category_filters.json")
-    data = (await client.call_tool("dk_filters", {"category_code": "mobile-phone"})).structured_content
+@pytest.mark.parametrize("brand_code", [None, "xiaomi"])
+async def test_dk_filters_for_a_category(client, api, brand_code):
+    path = "/discovery/api/v1/categories/mobile-phone/brands/xiaomi/products" if brand_code else PHONES
+    api[path] = fixture("category_filters.json")
+    args = {"category_code": "mobile-phone", "brand_code": brand_code}
+    result = await client.call_tool("dk_filters", args)
+    assert not result.is_error, result.content[0].text
+    data = result.structured_content
     assert data["total"] == 4031
-    assert data["price_range"] == {"min": 1635000, "max": 579999000}  # Rial / 10
+    assert data["price_range"] == {"min": 0, "max": 579999000}  # Rial / 10
     os_ = data["attributes"][0]
     assert (os_["id"], os_["title"]) == (2226, "سیستم عامل")
     assert os_["values"]["Android"] == 19239 and "value_count" not in os_
     assert data["colors"]["صورتی"] == 1
     assert data["seller_types"] == ["trusted", "digikala"] and data["fast_delivery_available"] is True
-    assert data["brands"]["archos"] == 62 and "categories" not in data
+    assert "categories" not in data
+    if brand_code:
+        assert "brands" not in data
+    else:
+        assert data["brands"]["archos"] == 62
 
 
 async def test_dk_filters_one_attribute_and_cap(client, api, monkeypatch):
-    api["/v1/categories/mobile-phone/search/"] = fixture("category_filters.json")
+    api[PHONES] = fixture("category_filters.json")
     monkeypatch.setattr(catalog, "FILTER_VALUES", 2)
     data = (await client.call_tool("dk_filters", {"category_code": "mobile-phone"})).structured_content
     # an alphabetical list cut short would hide common values, so a long one only gives its count
@@ -268,7 +279,7 @@ async def test_dk_best_for_budget_min_ratings_and_empty(client, api):
 
 
 async def test_dk_best_for_budget_by_category(client, api):
-    api["/v1/categories/headphone/search/"] = fixture("budget_search.json")
+    api["/discovery/api/v1/categories/headphone/products"] = fixture("budget_search.json")
     args = {"category_code": "headphone", "max_price": 5000000, "pages": 1}
     data = (await client.call_tool("dk_best_for_budget", args)).structured_content
     assert data["candidates"] == 12  # no title check when browsing a category
@@ -283,15 +294,16 @@ async def test_fetch_reuses_a_recent_answer(client, api):
 
 
 async def test_dk_category_products_one_brand(client, api):
-    api["/v1/categories/mobile-phone/brands/xiaomi/search/"] = fixture("category_products.json")
+    api["/discovery/api/v1/categories/mobile-phone/brands/xiaomi/products"] = fixture("category_products.json")
     result = await client.call_tool("dk_category_products", {"category_code": "mobile-phone", "brand_code": "xiaomi"})
     assert not result.is_error and len(api.calls) == 1
 
 
 async def test_dk_category_products_accepts_real_odd_codes(client, api):
-    api["/v1/categories/finger_food/search/"] = fixture("category_products.json")
+    path = "/discovery/api/v1/categories/finger_food/products"
+    api[path] = fixture("category_products.json")
     result = await client.call_tool("dk_category_products", {"category_code": "finger_food"})
-    assert not result.is_error and api.calls[0].url.path == "/v1/categories/finger_food/search/"
+    assert not result.is_error and api.calls[0].url.path == path
 
 
 async def test_dk_brand_products(client, api):
@@ -308,8 +320,11 @@ async def test_dk_brand_products(client, api):
 
 
 async def test_dk_seller(client, api):
-    api["/v1/sellers/CGDG9/"] = fixture("seller.json")
-    data = (await client.call_tool("dk_seller", {"seller_code": "CGDG9"})).structured_content
+    api["/discovery/api/v1/sellers/CGDG9/products"] = fixture("seller.json")
+    args = {"seller_code": "CGDG9", "sort": "cheapest", "page": 2}
+    result = await client.call_tool("dk_seller", args)
+    assert not result.is_error, result.content[0].text
+    data = result.structured_content
     assert data["seller"] == {
         "code": "CGDG9",
         "title": "اسمارت تکنولوژی قشم",
@@ -325,6 +340,8 @@ async def test_dk_seller(client, api):
         "url": "https://www.digikala.com/seller/CGDG9/",
     }
     assert data["total"] == 135 and data["products"][0]["price"] == 3820000
+    assert len(api.calls) == 1
+    assert dict(api.calls[0].url.params) == {"sort": "20", "page": "2", "has_selling_stock": "1"}
 
 
 async def test_dk_deals(client, api):
