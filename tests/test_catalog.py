@@ -160,6 +160,38 @@ async def test_dk_categories(client, api):
     assert len(api.calls) == 1  # the 1.7 MB tree is fetched once
 
 
+async def test_dk_categories_uses_storefront_when_tree_is_gone(client, api):
+    root = {"id": 1, "code": "mobile", "title_fa": "موبایل"}
+    phone = {"id": 11, "code": "mobile-phone", "title_fa": "گوشی موبایل", "parent_id": 1, "is_leaf": True}
+    api["/v1/best-selling/"] = {"status": 200, "data": {"categories": [root]}}
+    api["/discovery/api/v1/dynamic-category/1"] = {"status": 200, "data": {"category_id": 1, "category_code": "mobile"}}
+    api["/discovery/api/v1/categories/mobile/products"] = {
+        "status": 200,
+        "data": {"category": root, "sub_categories_best_selling": [phone, {**phone, "id": 12, "parent_id": 6060}]},
+    }
+    api["/discovery/api/v1/categories/mobile-phone/products"] = {"status": 200, "data": {"category": phone}}
+    roots = (await client.call_tool("dk_categories", {})).structured_content
+    assert roots == {
+        "categories": [{"id": 1, "code": "mobile", "title": "موبایل", "parent_id": None, "subcategories": None}],
+        "found": 1,
+        "complete": False,
+    }
+    expected_phone = {"id": 11, "code": "mobile-phone", "title": "گوشی موبایل", "parent_id": 1, "subcategories": 0}
+    children = (await client.call_tool("dk_categories", {"parent_id": 1})).structured_content
+    assert children == {"categories": [expected_phone], "found": 1, "complete": False}
+    unknown = (await client.call_tool("dk_categories", {"parent_id": 999999})).structured_content
+    assert unknown == {"categories": [], "found": 0, "complete": False}
+    expected = {"categories": [expected_phone], "found": 1, "complete": False}
+    exact = (await client.call_tool("dk_categories", {"query": "mobile-phone", "limit": 1})).structured_content
+    assert exact == expected
+
+    suggestions = fixture("autocomplete.json")
+    suggestions["data"]["auto_complete"].insert(0, {"type": "category", "url": {"url": "/search/category-obsolete/"}})
+    api["/discovery/api/v2/autocomplete"] = suggestions
+    matching = (await client.call_tool("dk_categories", {"query": "موبایل سامسونگ", "limit": 1})).structured_content
+    assert matching == expected
+
+
 async def test_dk_category_products_unsellable_cards(client, api):
     api[PHONES] = fixture("category_products.json")
     data = (

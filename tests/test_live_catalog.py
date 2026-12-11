@@ -99,6 +99,10 @@ async def test_dk_suggest(client):
 async def test_dk_categories(client):
     data = await call(client, "dk_categories", {"query": "mobile-phone"})
     assert any(c["code"] == "mobile-phone" and c["id"] == 11 for c in data["categories"])
+    roots = await call(client, "dk_categories", {})
+    assert any(c["code"] == "mobile" and c["id"] == 1 for c in roots["categories"])
+    children = await call(client, "dk_categories", {"parent_id": 3})
+    assert any(c["code"] == "notebook-netbook-ultrabook" and c["parent_id"] == 3 for c in children["categories"])
 
 
 async def test_dk_category_products(client):

@@ -54,7 +54,8 @@ BrandIds = Annotated[
     Field(max_length=5, description="Brand ids (dk_product brand_id), e.g. [18] Samsung."),
 ]
 InStock = Annotated[bool, Field()]
-Code = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_.'’-]{1,80}$")]  # a few real codes have _ . ' ’
+CATEGORY_CODE = r"^[a-z0-9][a-z0-9_.'’-]{1,80}$"
+Code = Annotated[str, Field(pattern=CATEGORY_CODE)]  # a few real codes have _ . ' ’
 Attributes = Annotated[
     dict[int, Annotated[list[int], Field(max_length=20)]] | None,
     Field(
@@ -357,11 +358,17 @@ async def dk_categories(
     """Find category codes for dk_category_products and main-category ids for dk_best_sellers.
 
     No arguments lists the main categories. A parent category mixes in accessories: browse its leaf.
+    The storefront fallback marks its current directory results with complete=false.
     """
     global _tree
     if _tree is None:
         # 1.7 MB for ~3200 categories; it barely changes, so load it once per process (not kept in the fetch cache).
-        body = await fetch("/v1/category-tree/", cache=False)
+        try:
+            body = await fetch("/v1/category-tree/", cache=False)
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+            return await _storefront_categories(query, parent_id, limit)
         _tree = [
             {
                 "id": c["category"]["id"],
@@ -384,6 +391,62 @@ async def dk_categories(
         "categories": [{**c, "subcategories": children.get(c["id"], 0)} for c in found[:limit]],
         "found": len(found),
     }
+
+
+async def _storefront_categories(query: str | None, parent_id: int | None, limit: int) -> dict[str, Any]:
+    if query:
+        exact = await _category_match(norm(query))
+        if exact:
+            found = [exact]
+        else:
+            suggested = (await dk_suggest(query))["categories"]
+            codes = list(dict.fromkeys(c["code"] for c in suggested if c["code"]))
+            # Validate the usual autocomplete page even when the caller only wants one match.
+            matches = await asyncio.gather(*(_category_match(code) for code in codes[: max(limit, 10)]))
+            found = [c for c in matches if c]
+    elif parent_id is not None:
+        found = await _storefront_children(parent_id)
+    else:
+        found = (await fetch("/v1/best-selling/"))["data"].get("categories") or []
+    return {
+        "categories": [
+            {
+                "id": c["id"],
+                "code": c.get("code"),
+                "title": c.get("title_fa"),
+                "parent_id": c.get("parent_id"),
+                "subcategories": 0 if c.get("is_leaf") is True else None,
+            }
+            for c in found[:limit]
+        ],
+        "found": len(found),
+        "complete": False,
+    }
+
+
+async def _storefront_children(parent_id: int) -> list[dict[str, Any]]:
+    try:
+        parent = (await fetch(f"/discovery/api/v1/dynamic-category/{parent_id}"))["data"]
+        code = parent.get("category_code") or ""
+        if parent.get("category_id") != parent_id or not re.fullmatch(CATEGORY_CODE, code):
+            return []
+        data = await category_products(code, {"page": 1})
+    except ApiError as exc:
+        if exc.status != 404:
+            raise
+        return []
+    return [c for c in data.get("sub_categories_best_selling") or [] if c.get("parent_id") == parent_id]
+
+
+async def _category_match(code: str) -> dict[str, Any] | None:
+    if not re.fullmatch(CATEGORY_CODE, code):
+        return None
+    try:
+        return (await category_products(code, {"page": 1})).get("category")
+    except ApiError as exc:
+        if exc.status != 404:
+            raise
+        return None
 
 
 @tool("Browse a category")
