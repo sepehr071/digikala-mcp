@@ -344,21 +344,37 @@ async def test_dk_seller(client, api):
     assert dict(api.calls[0].url.params) == {"sort": "20", "page": "2", "has_selling_stock": "1"}
 
 
-async def test_dk_deals(client, api):
-    api["/v1/incredible-offers/products/"] = fixture("deals.json")
-    api["/fresh/v1/incredible-offers/products/"] = fixture("fresh_deals.json")
-    deals = (await client.call_tool("dk_deals", {"query": "هدفون"})).structured_content
-    first = deals["products"][0]
-    assert first["discount_pct"] == 90 and first["price"] == 999990 and first["price_before_discount"] == 10000000
-    assert first["deal_ends"] == "2026-10-03 12:00:00"
+@pytest.mark.parametrize(("sort", "sort_id"), [("biggest_discount", 26), ("best_selling", 4), ("most_viewed", 7)])
+async def test_dk_deals(client, api, sort, sort_id):
+    deals = fixture("deals.json")["data"]
+    for product in deals["products"]:
+        legacy_price = product.pop("default_variant")["price"]
+        product["price"] = {
+            key: legacy_price[key] for key in ("selling_price", "rrp_price", "discount_percent", "is_incredible")
+        }
+        product["price"]["discount_timer"] = 6978
+        product["image"] = {"url": product.pop("images")["main"]["url"][0]}
+    deals["products"][-1]["status"] = "in_supply"
+    api["/amazing/v1/page/0"] = v2({"data": deals})
+    args = {"query": "هدفون", "sort": sort, "min_price": 500000, "max_price": 3000000}
+    data = (await client.call_tool("dk_deals", args)).structured_content
+    assert data["total"] == 1447 and data["page"] == 1 and data["total_pages"] == 73
+    assert [p["id"] for p in data["products"]] == [22563640]
+    first = data["products"][0]
+    assert first["discount_pct"] == 90 and first["price"] == 2399990 and first["price_before_discount"] == 24000000
+    assert "deal_ends" not in first and "on this page" in data["note"]
     sent = api.calls[0].url.params
-    assert sent["sort"] == "26" and sent["q"] == "هدفون" and sent["has_selling_stock"] == "1"
+    assert sent["sort"] == str(sort_id) and sent["no_widgets"] == "1" and sent["page"] == "1" and "q" not in sent
+    assert sent["price[min]"] == "5000000" and sent["price[max]"] == "30000000"
 
+
+async def test_dk_deals_supermarket(client, api):
+    api["/fresh/v1/incredible-offers/products/"] = fixture("fresh_deals.json")
     fresh = (
         await client.call_tool("dk_deals", {"store": "supermarket", "query": "شیر", "sort": "cheapest"})
     ).structured_content
     assert fresh["total"] == 128 and fresh["products"][0]["price"] == 346500
-    assert api.calls[1].url.path == "/fresh/v1/incredible-offers/products/" and api.calls[1].url.params["q"] == "شیر"
+    assert api.calls[0].url.path == "/fresh/v1/incredible-offers/products/" and api.calls[0].url.params["q"] == "شیر"
 
 
 async def test_dk_best_sellers(client, api):

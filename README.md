@@ -195,7 +195,7 @@ id, title, brand, price, discount, stock, seller, rating, a photo URL (`image`) 
 | `dk_category_products` | Browse a category with sort and the same filters, optionally one brand |
 | `dk_brand_products` | Browse a brand's products |
 | `dk_seller` | A seller's rating, on-time shipping, cancellations, returns and products |
-| `dk_deals` | Incredible Offers or supermarket deals, biggest discount first |
+| `dk_deals` | Incredible Offers or supermarket deals, biggest discount first. Main-store title matching covers the requested page. |
 | `dk_best_sellers` | Current best sellers, overall or per main category |
 | `dk_fresh_search` | Search or browse Digikala Fresh, the supermarket |
 </details>

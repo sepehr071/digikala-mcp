@@ -136,6 +136,9 @@ async def test_dk_deals(client):
     discounts = [p["discount_pct"] for p in data["products"]]
     # the API sorts by the exact discount and shows it rounded, so neighbours can swap by 1
     assert data["products"] and discounts[0] == max(discounts) > 0
+    bounded = await call(client, "dk_deals", {"page": 2, "min_price": 100000, "max_price": 500000, "sort": "cheapest"})
+    assert bounded["page"] == 2 and bounded["products"]
+    assert all(100000 <= p <= 500000 for p in prices(bounded))
 
 
 async def test_dk_deals_supermarket(client):
