@@ -119,7 +119,7 @@ async def dk_reviews(
     limit: Annotated[int, Field(ge=1, le=20, description="Of the page's 20.")] = 10,
     full_text: FullText = False,
 ) -> dict[str, Any]:
-    """Read customer reviews: stars 1-5 (null = none), text, pros/cons, verified buyer flag.
+    """Read customer reviews: stars 1-5 when rated, text, pros/cons, verified buyer flag.
 
     Texts are cut to 300 characters, pros/cons to 5 of 80 (full_text=true: whole).
     """

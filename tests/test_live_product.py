@@ -41,7 +41,7 @@ async def test_dk_price_history(client):
 async def test_dk_reviews(client):
     data = await call(client, "dk_reviews", {**PID, "sort": "newest"})
     assert data["reviews"] and data["total"] > 100
-    assert all(r["rating"] is None or 1 <= r["rating"] <= 5 for r in data["reviews"])
+    assert all("rating" not in r or 1 <= r["rating"] <= 5 for r in data["reviews"])
     assert await text_size(client, "dk_reviews", PID) < 15000
 
 

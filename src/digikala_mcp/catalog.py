@@ -482,7 +482,9 @@ async def dk_deals(
         Literal["digikala", "supermarket"],
         Field(description="'supermarket' = Fresh grocery deals."),
     ] = "digikala",
-    query: Annotated[str | None, Field(min_length=2, max_length=100, description="Narrow the deals.")] = None,
+    query: Annotated[
+        str | None, Field(min_length=2, max_length=100, description="Filter deals by product title.")
+    ] = None,
     sort: Annotated[
         Literal["biggest_discount", "cheapest", "most_expensive", "best_selling", "most_viewed", "newest"], Field()
     ] = "biggest_discount",
@@ -492,11 +494,27 @@ async def dk_deals(
 ) -> dict[str, Any]:
     """List today's Incredible Offers (flash deals), biggest discount first, in-stock only.
 
-    deal_ends is Tehran time.
+    For the main store, query filters titles on the requested page. Totals describe the upstream listing.
+    When the upstream supplies an absolute deal_ends timestamp, it is in Tehran time.
     """
-    params = {**listing_params(sort, min_price, max_price, None, True, page), "q": query or ""}
-    path = "/fresh/v1/incredible-offers/products/" if store == "supermarket" else "/v1/incredible-offers/products/"
-    return listing((await fetch(path, params))["data"])
+    params = listing_params(sort, min_price, max_price, None, True, page)
+    if store == "supermarket":
+        return listing((await fetch("/fresh/v1/incredible-offers/products/", {**params, "q": query or ""}))["data"])
+
+    params["sort"] = {"best_selling": 4, "most_viewed": 7}.get(sort, params["sort"])
+    data = _widget_listing(await fetch("/amazing/v1/page/0", {**params, "no_widgets": 1}))
+    words = norm(query or "").split()
+    # shortcut: title matches cover one page, expand only when there is a provider-wide keyword filter.
+    data["products"] = [
+        {**p, "default_variant": {"price": p.get("price")}, "images": {"main": p.get("image")}}
+        for p in data["products"]
+        if all(word in title_text(p) for word in words)
+    ]
+    result = listing(data)
+    result["products"] = [p for p in result["products"] if p["in_stock"]]
+    if words:
+        result["note"] = "Query filters titles on this page. Total and total_pages describe the upstream listing."
+    return result
 
 
 @tool("Best sellers")
@@ -581,7 +599,10 @@ async def search(params: dict[str, Any]) -> dict[str, Any]:
     /v1/search/ answers {"status": 404} since 2026-11-11. The site's v2 search takes the same query params but nests
     the listing in a 'vertical_product_listing' widget whose items are 'product' widgets (sponsored ones sit apart).
     """
-    body = await fetch("/discovery/api/v2/search", params)
+    return _widget_listing(await fetch("/discovery/api/v2/search", params))
+
+
+def _widget_listing(body: dict[str, Any]) -> dict[str, Any]:
     w = next(
         (w.get("data") or {} for w in body["data"].get("widgets") or [] if w.get("type") == "vertical_product_listing"),
         {},
@@ -674,8 +695,11 @@ def card(p: dict[str, Any]) -> dict[str, Any]:
 
 
 def image_url(img: dict[str, Any] | None) -> str | None:
-    """First https URL of an API image ({"url": [...]}); the API serves a 300 px JPEG."""
-    return next((u for u in (img or {}).get("url") or [] if u.startswith("https://")), None)
+    """First HTTPS URL from an API image's string or list."""
+    urls = (img or {}).get("url") or []
+    if isinstance(urls, str):
+        urls = [urls]
+    return next((u for u in urls if isinstance(u, str) and u.startswith("https://")), None)
 
 
 def toman(rial: int | None) -> int | None:
