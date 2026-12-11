@@ -191,7 +191,7 @@ id, title, brand, price, discount, stock, seller, rating, a photo URL (`image`) 
 | `dk_best_for_budget` | Best-rated real matches under a budget, rating weighted by number of ratings |
 | `dk_suggest` | Autocomplete: better keywords and category codes |
 | `dk_filters` | Filter options of a category or search: features (OS, storage, ...), colors, brands, sellers, price range |
-| `dk_categories` | Find category codes and main-category ids |
+| `dk_categories` | Find category codes, main-category IDs, and children. `complete: false` marks a limited storefront result. |
 | `dk_category_products` | Browse a category with sort and the same filters, optionally one brand |
 | `dk_brand_products` | Browse a brand's products |
 | `dk_seller` | A seller's rating, on-time shipping, cancellations, returns and products |
